@@ -1,0 +1,3 @@
+# Optional UTC events:
+# - timestamp: "YYYY-MM-DDTHH:MM:SSZ"
+#   label: "Event name"
