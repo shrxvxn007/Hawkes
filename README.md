@@ -4,6 +4,14 @@ How much BTC trading activity does a self-exciting process attribute to earlier 
 
 Binance aggTrades aggregate fills at a price. Several price levels can correspond to one taker order. The default groups rows by timestamp and taker side, then jitters remaining ties within the original clock resolution using a stable date seed. The robustness experiment also jitters all rows or keeps the first row at each timestamp. Nonstationarity and intraday seasonality can inflate `n`. Finite windows, how much prior history is carried in, and the chosen kernel also affect the estimate. The background rate is a model component and cannot identify causally exogenous news. KS p-values are descriptive after in-window estimation. The DM test uses a HAC estimate with the baseline selected by test RMSE.
 
+## Published results
+
+The [results summary](results/summary.md) links to the figures, fit diagnostics and forecast scores for the completed runs. The main comparison uses Binance spot BTCUSDT from 4–10 March 2024. The monthly workflow was verified on one March 2024 sample day.
+
+On 10,050 matched one-minute forecasts, the previous-minute count had the lowest RMSE (507 events per minute). Exp-2 and Exp-1 Hawkes had RMSEs of 736 and 760, respectively.
+
+The repository includes the completed run outputs. The reproduction commands below fetch and cache the input archives locally.
+
 ## Reproduce
 
 Use Python 3.11 or later from the project root. The [Binance archive documentation](https://github.com/binance/binance-public-data) specifies the spot and USD-M futures formats.

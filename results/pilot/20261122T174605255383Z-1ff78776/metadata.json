@@ -1,0 +1,62 @@
+{
+  "experiment": "pilot",
+  "run_id": "20261122T174605255383Z-1ff78776",
+  "config": {
+    "seed": 20261122,
+    "market": "spot",
+    "symbol": "BTCUSDT",
+    "dates": {
+      "pilot": "2024-03-06",
+      "compare": {
+        "start": "2024-03-04",
+        "end": "2024-03-10"
+      },
+      "timeseries": {
+        "start": "2021-01",
+        "end": "latest",
+        "day_of_month": 15
+      }
+    },
+    "tie_mode": "collapse_taker",
+    "window_minutes": 30,
+    "history_seconds": 300,
+    "baseline": "constant",
+    "seasonal_bin_minutes": 5,
+    "fit": {
+      "n_restarts": 8,
+      "maxiter": 2000,
+      "beta_max": 10000.0
+    },
+    "expgrid": {
+      "K": 12,
+      "beta_max": 1000.0,
+      "beta_min": 0.0033333
+    },
+    "shocks": {
+      "quantile": 0.999,
+      "min_separation_minutes": 120,
+      "half_width_minutes": 60,
+      "window_minutes": 5
+    },
+    "forecast": {
+      "horizon_seconds": 60,
+      "ewma_halflife_minutes": 5,
+      "dm_lag": 5
+    },
+    "n_jobs": 1
+  },
+  "options": {},
+  "git_hash": null,
+  "seed": 20261122,
+  "runtime_seconds": 8.918349500047043,
+  "package_versions": {
+    "numpy": "2.4.6",
+    "pandas": "2.3.3",
+    "pyarrow": "23.0.1",
+    "numba": "0.68.1",
+    "scipy": "1.17.1",
+    "matplotlib": "3.11.2",
+    "pyyaml": "6.0.3",
+    "requests": "2.33.0"
+  }
+}
