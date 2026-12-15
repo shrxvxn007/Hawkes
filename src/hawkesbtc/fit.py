@@ -40,6 +40,9 @@ class FitResult:
     optimizer_message: str
     runtime_seconds: float
     tau: np.ndarray = field(repr=False)
+    grid_zero_weights: int | None = None
+    grid_fast_edge_mass: float = np.nan
+    grid_slow_edge_mass: float = np.nan
 
     def row(self):
         return {name: value for name, value in vars(self).items() if name != "tau"}
@@ -47,7 +50,7 @@ class FitResult:
 
 def _result(model, times, duration, history, terms, params, loglik, k, start,
             se_n=np.nan, se=None, at_bound=False, failure=False, hessian_bad=False,
-            near=0, attempts=0, converged=0, message=""):
+            near=0, attempts=0, converged=0, message="", **grid_diagnostics):
     mu, alpha, beta = params
     alpha, beta = np.asarray(alpha, dtype=float), np.asarray(beta, dtype=float)
     n = float(np.sum(alpha / beta))
@@ -60,7 +63,8 @@ def _result(model, times, duration, history, terms, params, loglik, k, start,
                      tuple(se[1:1 + len(alpha)]), tuple(se[1 + len(alpha):]),
                      float(loglik), aic, bic, ks, pvalue, len(times), float(duration),
                      n >= 1, bool(at_bound), bool(failure), hessian_bad, not len(times),
-                     near, attempts, converged, str(message), perf_counter() - start, tau)
+                     near, attempts, converged, str(message), perf_counter() - start, tau,
+                     **grid_diagnostics)
 
 
 def _inputs(times, duration, history, start_seconds, profile):
@@ -147,8 +151,9 @@ def fit_exp(times, duration, history=None, *, components=1, seed=0, n_restarts=8
     best = min(valid, key=lambda fit: fit.fun) if valid else outcomes[0]
     params = np.exp(best.x)
     near = sum(abs(fit.fun - best.fun) * scale <= 1e-3 for fit in valid)
-    bound = np.any(np.isclose(best.x, low, rtol=1e-6, atol=1e-6) |
-                   np.isclose(best.x, high, rtol=1e-6, atol=1e-6))
+    fitted_decay = best.x[1 + p:]
+    bound = np.any(np.isclose(fitted_decay, low[1 + p:], rtol=1e-6, atol=1e-6) |
+                   np.isclose(fitted_decay, high[1 + p:], rtol=1e-6, atol=1e-6))
     masses = params[1:1 + p] / params[1 + p:]
     cov = _covariance(_hessian(lambda x: objective(x)[1] * scale, best.x))
     se_n = np.nan
@@ -205,9 +210,13 @@ def fit_expgrid(times, duration, history=None, *, grid_size=12, beta_max=1000,
         delta = np.r_[0.0, 1 / beta]
         se_n = float(np.sqrt(delta @ cov @ delta))
         se = np.r_[np.sqrt(cov.diagonal()), np.zeros(grid_size)]
-    return _result("ExpGrid", times, duration, history, terms, (best.x[0], best.x[1:], beta),
+    alpha = best.x[1:]
+    # Decays are fixed. Zero weights are valid active constraints of this model.
+    return _result("ExpGrid", times, duration, history, terms, (best.x[0], alpha, beta),
                    -best.fun * scale, len(best.x), start, se_n=se_n, se=se,
-                   at_bound=np.any(best.x <= lower + 1e-8),
                    failure=not (best.success and np.isfinite(best.fun)),
                    hessian_bad=cov is None, near=int(np.isfinite(best.fun)), attempts=1,
-                   converged=int(best.success), message=best.message)
+                   converged=int(best.success), message=best.message,
+                   grid_zero_weights=int(np.count_nonzero(alpha <= 1e-8)),
+                   grid_fast_edge_mass=float(alpha[0] / beta[0]),
+                   grid_slow_edge_mass=float(alpha[-1] / beta[-1]))

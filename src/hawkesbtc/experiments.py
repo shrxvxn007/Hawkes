@@ -20,7 +20,7 @@ import yaml
 from . import plots
 from .config import day_range
 from .data import (ArchiveUnavailable, SECONDS_PER_DAY, US_PER_SECOND, adjacent_times,
-                   clean_day, day_start_us, load_day, window_events)
+                   clean_day, day_start_us, load_day, processed_path, window_events)
 from .diagnostics import qq_data
 from .fit import FitResult, fit_exp, fit_expgrid, fit_poisson
 from .forecast import count_metrics, count_transition, dm_test, ewma_counts
@@ -86,6 +86,7 @@ class Run:
             "experiment": self.experiment, "run_id": self.path.name,
             "config": asdict(self.config), "options": self.options, "git_hash": git_hash,
             "seed": self.config.seed, "runtime_seconds": perf_counter() - self.started,
+            "at_bound_definition": "estimated decay rate within tolerance of a fit bound",
             "package_versions": {name: version(name) for name in
                                  ("numpy", "pandas", "pyarrow", "numba", "scipy",
                                   "matplotlib", "pyyaml", "requests")},
@@ -98,7 +99,7 @@ def _compare_days(config):
     return day_range(config.dates.compare.start, config.dates.compare.end)
 
 
-def _load_days(run, dates, side="all", config=None):
+def _load_days(run, dates, side="all", config=None, *, cached_only=False):
     config = run.config if config is None else config
     dates = list(dates)
     loaded = {day: load_day(day, config, run.data_root, side) for day in dates}
@@ -110,6 +111,8 @@ def _load_days(run, dates, side="all", config=None):
             if previous in loaded or previous in missing_history:
                 continue
             try:
+                if cached_only and not processed_path(previous, config, run.data_root).is_file():
+                    raise ArchiveUnavailable(str(previous))
                 loaded[previous] = load_day(previous, config, run.data_root, side)
             except ArchiveUnavailable:
                 missing_history.add(previous)
@@ -281,12 +284,13 @@ def seasonality(run):
     return run.finish(fits)
 
 
-def _monthly_dates(run):
+def _monthly_dates(run, cached_only=False):
     config = run.config
     setting = config.dates.timeseries
     today = datetime.now(timezone.utc).date()
     end = today.strftime("%Y-%m") if setting.end == "latest" else str(setting.end)
     months = pd.period_range(str(setting.start), end, freq="M")
+    run.details["requested_months"] = [str(month) for month in months]
     for month in months:
         last = calendar.monthrange(month.year, month.month)[1]
         first = min(setting.day_of_month, last)
@@ -294,32 +298,41 @@ def _monthly_dates(run):
             day = date(month.year, month.month, number)
             if day >= today:
                 break
-            try:
-                clean_day(day, config, run.data_root)
-            except ArchiveUnavailable:
-                continue
+            if cached_only:
+                if not processed_path(day, config, run.data_root).is_file():
+                    continue
+            else:
+                try:
+                    clean_day(day, config, run.data_root)
+                except ArchiveUnavailable:
+                    continue
             yield day
             break
 
 
-def timeseries(run):
+def timeseries(run, cached_only=False):
     config = run.config
-    dates = list(_monthly_dates(run))
-    if not dates:
-        raise ValueError("no Binance archives found in the requested month range")
     pieces, counts = [], []
-    for day in dates:
-        days = _load_days(run, [day])
+    for day in _monthly_dates(run, cached_only):
+        LOG.info("Fitting monthly sample for %s", day)
+        days = _load_days(run, [day], cached_only=cached_only)
         windows = _regular_windows([day], days, config)
         fit, _ = _fit_windows(windows, ["Exp-1", "ExpGrid"], config)
         pieces.append(fit)
         counts.append(_coverage(days, [day]))
+    if not pieces:
+        raise ValueError("no Binance archives found in the requested month range")
     fits = pd.concat(pieces, ignore_index=True)
     totals = pd.concat(counts, ignore_index=True)
     stats = _stats(fits, ["date", "model"])
     stats["date"] = pd.to_datetime(stats.date)
+    observed = set(stats.date.dt.to_period("M").astype(str))
+    run.details["missing_months"] = [m for m in run.details["requested_months"] if m not in observed]
     run.table("daily_branching", stats.merge(totals.assign(date=pd.to_datetime(totals.date)), on="date"))
-    run.figure("F5a_monthly_branching", plots.timeseries_plot(stats))
+    resolutions = set(totals.resolution_us)
+    run.figure("F5a_monthly_branching", plots.timeseries_plot(
+        stats, run.details["requested_months"],
+        mark_spot_precision=config.market == "spot" and {1, 1000}.issubset(resolutions)))
     return run.finish(fits)
 
 
@@ -412,8 +425,7 @@ def _realized_variance(raw, day):
     return np.bincount(minute[within], weights=squared[within], minlength=1440)
 
 
-def _forecast_scores(predictions, methods, lag):
-    baseline = ["Previous minute", "EWMA", "Poisson"]
+def _forecast_scores(predictions, methods, lag, baselines, *, test=True):
     valid = np.isfinite(predictions[["actual", *methods]]).all(axis=1)
     complete = predictions.loc[valid]
     actual = complete.actual.to_numpy(dtype=float)
@@ -424,16 +436,16 @@ def _forecast_scores(predictions, methods, lag):
         rows.append({"model": method, "observations": len(complete),
                      "unavailable_predictions": int(predictions[method].isna().sum()), **metrics})
     scores = pd.DataFrame(rows)
-    reference = scores.loc[scores.model == "Previous minute", "rmse"].iloc[0]
+    reference = scores.loc[scores.model == baselines[0], "rmse"].iloc[0]
     scores["relative_rmse"] = scores.rmse / reference if reference > 0 else np.nan
     scores["dm_p"] = np.nan
     scores["dm_statistic"] = np.nan
     scores["dm_reference"] = None
-    if len(complete):
-        best = scores[scores.model.isin(baseline)].sort_values("rmse", kind="stable").iloc[0].model
+    if test and len(complete):
+        best = scores[scores.model.isin(baselines)].sort_values("rmse", kind="stable").iloc[0].model
         errors = (actual - complete[best].to_numpy())**2
         for method in methods:
-            if method not in baseline:
+            if method not in baselines:
                 d = (actual - complete[method].to_numpy())**2 - errors
                 statistic, p = dm_test(d, lag)
                 scores.loc[scores.model == method, ["dm_statistic", "dm_p", "dm_reference"]] = (
@@ -461,18 +473,27 @@ def _rv_scores(predictions, methods):
     return pd.DataFrame(rows)
 
 
-def forecast(run, realized_variance=False):
+def _forecast_training(run, models):
     config = run.config
     dates = _compare_days(config)
     days = _load_days(run, dates)
     windows = _regular_windows(dates, days, config)
-    models = ["Poisson", "Exp-1", "Exp-2"]
     fits, _ = _fit_windows(windows, models, config)
     training = {start: rows.set_index("model") for start, rows in fits.groupby("window_start")}
+    return dates, days, fits, training
+
+
+def _count_predictions(run, dates, days, training, models, horizon, *,
+                       realized_variance=False, short_study=False):
+    config = run.config
     width = config.window_minutes * 60
-    horizon = config.forecast.horizon_seconds
     blocks = []
-    previous_ewma = None
+    persistence = "Previous minute" if horizon == 60 else "Persistence"
+    half_lives = {"EWMA": config.forecast.ewma_halflife_minutes * 60 / horizon}
+    if short_study:
+        half_lives["EWMA (5 bins)"] = 5.0
+    baselines = [persistence, *half_lives, "Poisson"]
+    previous_ewma = {}
     previous_day = None
     for day in dates:
         times = adjacent_times(day, days, max(config.history_seconds, horizon))
@@ -480,16 +501,15 @@ def forecast(run, realized_variance=False):
         counts = np.diff(times.searchsorted(boundaries, side="right"))
         last_n = (times.searchsorted(0, side="right") - times.searchsorted(-horizon, side="right"))
         base_counts = np.r_[last_n, counts[:-1]]
-        if previous_day == day - timedelta(days=1):
-            # The previous day already updated EWMA with this boundary's last count.
-            base_ewma = ewma_counts(np.r_[previous_ewma, base_counts[1:]],
-                                    config.forecast.ewma_halflife_minutes)
-        else:
-            # Count baseline history only from observed data. The first fitted
-            # window is still an EWMA warm-up when no prior archive is available.
-            base_ewma = ewma_counts(base_counts, config.forecast.ewma_halflife_minutes)
-        previous_ewma = ewma_counts([base_ewma[-1], counts[-1]],
-                                    config.forecast.ewma_halflife_minutes)[-1]
+        smoothed = {}
+        for name, half_life in half_lives.items():
+            # A contiguous previous day already supplied the last observed bin.
+            if previous_day == day - timedelta(days=1):
+                initial = np.r_[previous_ewma[name], base_counts[1:]]
+            else:
+                initial = base_counts
+            smoothed[name] = ewma_counts(initial, half_life)
+            previous_ewma[name] = ewma_counts([smoothed[name][-1], counts[-1]], half_life)[-1]
         previous_day = day
         rv = None
         if realized_variance:
@@ -503,8 +523,9 @@ def forecast(run, realized_variance=False):
             origins = boundaries[:-1][ix]
             block = pd.DataFrame({"origin": _timestamp(day) + pd.to_timedelta(origins, unit="s"),
                                   "training_window": _timestamp(day, start - width),
-                                  "actual": counts[ix], "Previous minute": base_counts[ix],
-                                  "EWMA": base_ewma[ix], "Poisson": trained.loc["Poisson", "mu"] * horizon})
+                                  "actual": counts[ix], persistence: base_counts[ix],
+                                  **{name: values[ix] for name, values in smoothed.items()},
+                                  "Poisson": trained.loc["Poisson", "mu"] * horizon})
             if rv is not None:
                 block["realized_variance"] = rv[ix]
             for model in models[1:]:
@@ -522,15 +543,62 @@ def forecast(run, realized_variance=False):
                     forecast_count = states @ (alpha * coefficient[:-1]) + coefficient[-1]
                 block[model] = np.where(np.isfinite(forecast_count), np.maximum(forecast_count, 0), np.nan)
             blocks.append(block)
-    methods = ["Previous minute", "EWMA", "Poisson", "Exp-1", "Exp-2"]
+    methods = [*baselines, *models[1:]]
     predictions = pd.concat(blocks, ignore_index=True) if blocks else pd.DataFrame(columns=[
         "origin", "training_window", "actual", *methods, *(["realized_variance"] if realized_variance else [])])
-    scores = _forecast_scores(predictions, methods, config.forecast.dm_lag)
+    return predictions, methods, baselines
+
+
+def forecast(run, realized_variance=False):
+    config = run.config
+    horizon = config.forecast.horizon_seconds
+    if realized_variance and horizon != 60:
+        raise ValueError("the realized-variance experiment requires a 60-second horizon")
+    models = ["Poisson", "Exp-1", "Exp-2"]
+    dates, days, fits, training = _forecast_training(run, models)
+    predictions, methods, baselines = _count_predictions(
+        run, dates, days, training, models, horizon, realized_variance=realized_variance)
+    scores = _forecast_scores(predictions, methods, config.forecast.dm_lag, baselines)
     run.table("predictions", predictions, csv=False)
     run.table("metrics", scores)
     if realized_variance:
         run.table("realized_variance", _rv_scores(predictions, methods))
-    run.figure("F6_forecast", plots.forecast_plot(scores))
+    run.figure("F6_forecast", plots.forecast_plot(scores, horizon))
+    return run.finish(fits)
+
+
+def forecast_short(run):
+    horizons = (1, 2, 3, 4, 5)
+    models = ["Poisson", "Exp-1", "Exp-2", "Exp-3", "ExpGrid"]
+    dates, days, fits, training = _forecast_training(run, models)
+    converged = fits.groupby("window_start").optimizer_failure.any()
+    clean_windows = converged.index[~converged]
+    scores, clean_scores, daily_scores = [], [], []
+    for horizon in horizons:
+        LOG.info("Scoring %s-second non-overlapping forecasts", horizon)
+        predictions, methods, baselines = _count_predictions(
+            run, dates, days, training, models, horizon, short_study=True)
+        run.table(f"predictions_{horizon}s", predictions, csv=False)
+
+        def score(frame):
+            return _forecast_scores(frame, methods, 0, baselines, test=False).assign(
+                horizon_seconds=horizon)
+
+        scores.append(score(predictions))
+        clean_scores.append(score(predictions[predictions.training_window.isin(clean_windows)]))
+        if not predictions.empty:
+            for day, rows in predictions.groupby(predictions.origin.dt.date):
+                daily_scores.append(score(rows).assign(date=str(day)))
+
+    all_scores = pd.concat(scores, ignore_index=True)
+    run.table("metrics", all_scores)
+    run.table("metrics_converged", pd.concat(clean_scores, ignore_index=True))
+    if daily_scores:
+        run.table("metrics_by_day", pd.concat(daily_scores, ignore_index=True))
+    run.details.update(horizons_seconds=horizons, interval="non-overlapping",
+                       ewma_minutes=run.config.forecast.ewma_halflife_minutes, fast_ewma_bins=5)
+    run.figure("short_horizon_forecast", plots.short_forecast_plot(
+        all_scores, run.config.forecast.ewma_halflife_minutes))
     return run.finish(fits)
 
 
@@ -555,22 +623,56 @@ def robustness(run):
         for history in (0, 300)
     ] + [("side", side, config, side) for side in ("all", "buys", "sells")]
     parts = []
+    exp3_parts = []
     day_tables = []
     cache = {}
+    exp3_cache = {}
     for name, value, modified, side in settings:
         key = modified, side
+        fit_config = replace(modified, seed=config.seed)
         if key not in cache:
             days = _load_days(run, dates, side, modified)
             windows = _regular_windows(dates, days, modified)
-            fit_config = replace(modified, seed=config.seed)
             cache[key] = (_fit_windows(windows, ["Exp-1"], fit_config)[0], _coverage(days, dates))
+            if name in {"tie_mode", "seed"}:
+                exp3_cache[key] = _fit_windows(windows, ["Exp-3"], fit_config)[0]
         frame, coverage = cache[key]
         parts.append(frame.assign(setting=name, value=str(value)))
         day_tables.append(coverage.assign(setting=name, value=str(value)))
+        if name in {"tie_mode", "seed"}:
+            exp3_parts.append(exp3_cache[key].assign(setting=name, value=str(value)))
     fits = pd.concat(parts, ignore_index=True)
     run.table("robustness", _stats(fits, ["setting", "value"]))
     run.table("days", pd.concat(day_tables, ignore_index=True))
-    return run.finish(fits)
+    exp3 = pd.concat(exp3_parts, ignore_index=True)
+    components = _component_rows(exp3)
+    run.table("exp3_components", components)
+    run.table("exp3_component_summary", _component_summary(components))
+    return run.finish(pd.concat([fits, exp3], ignore_index=True))
+
+
+def _component_rows(fits):
+    columns = ["window_start", "setting", "value", "optimizer_failure", "at_bound"]
+    pieces = []
+    for index in range(3):
+        beta = fits.beta.str[index]
+        pieces.append(fits[columns].assign(component=index + 1, decay_ms=1000 / beta,
+                                           mass=fits.alpha.str[index] / beta))
+    return pd.concat(pieces, ignore_index=True)
+
+
+def _component_summary(rows):
+    keys = ["setting", "value", "component"]
+    parts = []
+    for setting, data in rows.groupby("setting", sort=False):
+        bad = data.groupby("window_start")[["optimizer_failure", "at_bound"]].any().any(axis=1)
+        for sample, selected in (("all", data), ("matched_converged", data[data.window_start.isin(bad.index[~bad])])):
+            if not selected.empty:
+                decay = _stats(selected, keys, "decay_ms").set_index(keys).add_prefix("decay_ms_")
+                mass = _stats(selected, keys, "mass").set_index(keys).add_prefix("mass_")
+                windows = selected.groupby(keys).size().rename("windows")
+                parts.append(decay.join(mass).join(windows).reset_index().assign(sample=sample))
+    return pd.concat(parts, ignore_index=True)
 
 
 def figure_burst(run):

@@ -5,6 +5,7 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
 PALETTE = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#4E5563"]
 plt.rcParams.update({"font.size": 14, "axes.labelsize": 15, "axes.titlesize": 18,
@@ -94,11 +95,20 @@ def branching_plot(fits, seed):
     return fig
 
 
-def timeseries_plot(stats):
+def timeseries_plot(stats, requested_months=None, *, mark_spot_precision=False):
     fig, ax = plt.subplots(figsize=(11, 5))
     for color, (model, rows) in zip(PALETTE, stats.groupby("model", sort=False)):
+        if requested_months is not None:
+            months = pd.PeriodIndex(requested_months, freq="M")
+            rows = rows.set_index(rows.date.dt.to_period("M")).reindex(months)
+            rows["date"] = rows.date.fillna(pd.Series(months.to_timestamp() + pd.Timedelta(days=14),
+                                                       index=months))
         _bands(ax, rows, "date", model, color)
-    ax.set(xlabel="Sample date (UTC)", ylabel="Branching ratio n", title="Monthly sampling")
+    ax.axhline(1, color="0.5", lw=1, ls="--", label="n = 1")
+    if mark_spot_precision:
+        ax.axvline(pd.Timestamp("2025-01-01"), color="0.55", lw=1, ls=":",
+                   label="Spot switches to µs timestamps")
+    ax.set(xlabel="Sample date (UTC)", ylabel="Branching ratio n", title="BTCUSDT monthly sampling")
     ax.legend()
     return fig
 
@@ -117,7 +127,7 @@ def shocks_plot(stats):
     return fig
 
 
-def forecast_plot(scores):
+def forecast_plot(scores, horizon=60):
     fig, ax = plt.subplots(figsize=(10, 6))
     ratios = scores.relative_rmse
     bars = ax.bar(scores.model, ratios, color=[PALETTE[i % len(PALETTE)] for i in range(len(scores))])
@@ -129,7 +139,27 @@ def forecast_plot(scores):
     ax.axhline(1, color="0.5", linestyle="--")
     ax.margins(y=0.15)
     ax.tick_params(axis="x", labelrotation=15)
-    ax.set(ylabel="RMSE / previous-minute RMSE", title="Next-minute trade counts")
+    reference = "previous minute" if horizon == 60 else "previous bin"
+    ax.set(ylabel=f"RMSE / {reference} RMSE", title=f"Next {horizon}-second trade counts")
+    return fig
+
+
+def short_forecast_plot(scores, ewma_minutes=5):
+    fig, ax = plt.subplots(figsize=(10.5, 5.8))
+    baselines = {"Persistence", "EWMA", "EWMA (5 bins)", "Poisson"}
+    colors = iter(PALETTE[:4])
+    for model, rows in scores.groupby("model", sort=False):
+        if model == "Persistence":
+            continue
+        baseline = model in baselines
+        label = f"EWMA ({ewma_minutes:g} min)" if model == "EWMA" else model
+        style = {"EWMA": ":", "EWMA (5 bins)": "--", "Poisson": "-."}.get(model, "-")
+        ax.plot(rows.horizon_seconds, rows.relative_rmse, style, marker=None if baseline else "o",
+                color="#4E5563" if baseline else next(colors), label=label)
+    ax.axhline(1, color="0.55", lw=1, label="Persistence")
+    ax.set(xlabel="Forecast horizon (seconds)", ylabel="RMSE / persistence RMSE",
+           xticks=sorted(scores.horizon_seconds.unique()), title="Short-horizon BTCUSDT trade counts")
+    fig.legend(loc="outside lower center", ncols=4, frameon=False)
     return fig
 
 

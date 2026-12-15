@@ -31,7 +31,8 @@ def parser():
         "seasonality": "compare constant and leave-one-day-out seasonal baselines",
         "timeseries": "fit one sampled day per month",
         "shocks": "run a price-shock and scheduled-event study",
-        "forecast": "evaluate next-minute count predictions out of sample",
+        "forecast": "evaluate count predictions out of sample at the configured horizon",
+        "forecast-short": "evaluate one- through five-second count predictions",
         "robustness": "vary ties, jitter seed, window, history and side",
         "figure-burst": "plot an observed burst and a simulated counterpart",
         "report": "assemble the latest completed runs into Markdown",
@@ -42,6 +43,9 @@ def parser():
             command.add_argument("--events", type=Path, default=Path("configs/events.yaml"))
         if name == "forecast":
             command.add_argument("--realized-variance", action="store_true")
+        if name == "timeseries":
+            command.add_argument("--cached-only", action="store_true",
+                                 help="use processed archives and report months with missing coverage")
     return cli
 
 
@@ -71,11 +75,15 @@ def main(argv=None):
             options["realized_variance"] = args.realized_variance
         if command == "shocks":
             options["events_path"] = str(args.events)
+        if command == "timeseries":
+            options["cached_only"] = args.cached_only
         run = experiments.Run(command, config, data, results, **options)
         if command == "shocks":
             experiments.shocks(run, args.events)
         elif command == "forecast":
             experiments.forecast(run, args.realized_variance)
+        elif command == "timeseries":
+            experiments.timeseries(run, args.cached_only)
         else:
             getattr(experiments, command.replace("-", "_"))(run)
         print(run.path)

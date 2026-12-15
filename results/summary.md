@@ -12,7 +12,7 @@ Run [20261122T174605255383Z-1ff78776](pilot/20261122T174605255383Z-1ff78776/meta
 
 ## Compare
 
-Run [20261122T174632239112Z-2223ce60](compare/20261122T174632239112Z-2223ce60/metadata.json). spot BTCUSDT, 1,680 fits.
+Run [20261215T022441447163Z-dba71b3b](compare/20261215T022441447163Z-dba71b3b/metadata.json). spot BTCUSDT, 1,680 fits.
 
 | model | n_median | n_q25 | n_q75 | delta_aic_median | delta_bic_median | best_bic_fraction | ks_pass_fraction |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -21,6 +21,8 @@ Run [20261122T174632239112Z-2223ce60](compare/20261122T174632239112Z-2223ce60/me
 | Exp-2 | 0.6047 | 0.5506 | 0.6813 | -745.6 | -729.7 | 0.002976 | 0 |
 | Exp-3 | 0.7037 | 0.6231 | 0.7931 | -874.6 | -842.5 | 0.9345 | 0 |
 | ExpGrid | 0.7986 | 0.7134 | 0.8664 | -762.2 | -683.4 | 0.0625 | 0 |
+
+The median ExpGrid fit used 8 active grid weights. We report the fixed-decay grid endpoint mass separately from fitted decay boundary flags.
 
 ## Seasonality
 
@@ -33,16 +35,16 @@ Run [20261122T174717714264Z-dba71b3b](seasonality/20261122T174717714264Z-dba71b3
 
 ## Timeseries
 
-Run [20261122T174632239000Z-b414f8e7](timeseries/20261122T174632239000Z-b414f8e7/metadata.json). spot BTCUSDT, 96 fits.
+Run [20261215T023244314257Z-9b3963b3](timeseries/20261215T023244314257Z-9b3963b3/metadata.json). spot BTCUSDT, 6,816 fits.
 
-Sample dates from 2024-03-15 through 2024-03-15 (1 total).
+Sample dates from 2021-01-15 through 2026-11-15 (71 total).
 
 | model | min_daily_median | max_daily_median | median_of_daily_medians |
 | --- | --- | --- | --- |
-| Exp-1 | 0.4631 | 0.4631 | 0.4631 |
-| ExpGrid | 0.8659 | 0.8659 | 0.8659 |
+| Exp-1 | 0.1244 | 0.706 | 0.439 |
+| ExpGrid | 0.5988 | 0.9543 | 0.8062 |
 
-This run covers one month and cannot establish a time trend.
+Months without a sampled archive in this run were 2026-12.
 
 ## Shocks
 
@@ -73,9 +75,23 @@ Exp-2 had higher test RMSE relative to EWMA (31.1% difference).
 
 Exp-1 had higher test RMSE relative to EWMA (35.4% difference).
 
+## Forecast short
+
+Run [20261215T022441447160Z-ede25f93](forecast-short/20261215T022441447160Z-ede25f93/metadata.json). spot BTCUSDT, 1,680 fits.
+
+| horizon_seconds | model | observations | rmse | relative_rmse |
+| --- | --- | --- | --- | --- |
+| 1 | ExpGrid | 603000 | 16.74 | 0.8768 |
+| 2 | EWMA (5 bins) | 301500 | 28.91 | 0.8833 |
+| 3 | EWMA (5 bins) | 201000 | 39.74 | 0.8814 |
+| 4 | EWMA (5 bins) | 150750 | 49.84 | 0.8826 |
+| 5 | EWMA (5 bins) | 120600 | 59.21 | 0.8945 |
+
+[All models and metrics](forecast-short/20261215T022441447160Z-ede25f93/metrics.csv) · [Convergence subset](forecast-short/20261215T022441447160Z-ede25f93/metrics_converged.csv) · [Daily scores](forecast-short/20261215T022441447160Z-ede25f93/metrics_by_day.csv)
+
 ## Robustness
 
-Run [20261122T174732125087Z-dba71b3b](robustness/20261122T174732125087Z-dba71b3b/metadata.json). spot BTCUSDT, 1,680 fits.
+Run [20261215T022441447670Z-dba71b3b](robustness/20261215T022441447670Z-dba71b3b/metadata.json). spot BTCUSDT, 2,448 fits.
 
 | setting | value | median | q25 | q75 |
 | --- | --- | --- | --- | --- |
@@ -96,6 +112,17 @@ Run [20261122T174732125087Z-dba71b3b](robustness/20261122T174732125087Z-dba71b3b
 | side | buys | 0.4017 | 0.337 | 0.4764 |
 | side | sells | 0.4609 | 0.3977 | 0.5409 |
 
+### Fastest Exp-3 component
+
+| value | sample | windows | decay_ms_median | mass_median |
+| --- | --- | --- | --- | --- |
+| collapse_taker | all | 96 | 7.494 | 0.2722 |
+| jitter_all | all | 96 | 0.2564 | 0.3804 |
+| drop_dupes | all | 96 | 8.172 | 0.2759 |
+| collapse_taker | matched_converged | 51 | 7.452 | 0.256 |
+| jitter_all | matched_converged | 51 | 0.2485 | 0.365 |
+| drop_dupes | matched_converged | 51 | 8.121 | 0.2521 |
+
 ## Figure burst
 
 Run [20261122T175053669427Z-1ff78776](figure-burst/20261122T175053669427Z-1ff78776/metadata.json). spot BTCUSDT, 2 fits.
@@ -110,18 +137,26 @@ Run [20261122T175053669427Z-1ff78776](figure-burst/20261122T175053669427Z-1ff787
 | compare | Exp-1 | 0.1042 | 0 | 0 | 0.1042 | 0 | 0 | 0 |
 | compare | Exp-2 | 0.1339 | 0 | 0 | 0.1339 | 0 | 0 | 0 |
 | compare | Exp-3 | 0.1548 | 0 | 0 | 0.1548 | 0 | 0 | 0 |
-| compare | ExpGrid | 0.9881 | 0.01488 | 0.9881 | 0.0119 | 0 | 0 | 0 |
+| compare | ExpGrid | 0.02679 | 0.01488 | 0 | 0.0119 | 0 | 0 | 0 |
 | seasonality | Exp-1 | 0.1086 | 0 | 0 | 0.1086 | 0 | 0 | 0 |
 | seasonality | ExpGrid | 0.9866 | 0.03125 | 0.9821 | 0.0119 | 0 | 0 | 0 |
-| timeseries | Exp-1 | 0.125 | 0 | 0 | 0.125 | 0 | 0 | 0 |
-| timeseries | ExpGrid | 1 | 0.08333 | 1 | 0.02083 | 0 | 0 | 0 |
+| timeseries | Exp-1 | 0.09419 | 0 | 0 | 0.09419 | 0 | 0 | 0.0005869 |
+| timeseries | ExpGrid | 0.02406 | 0.01731 | 0 | 0.006749 | 0 | 0 | 0.008803 |
 | shocks | Exp-1 | 0.07639 | 0 | 0 | 0.07639 | 0 | 0 | 0 |
 | forecast | Poisson | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | forecast | Exp-1 | 0.1042 | 0 | 0 | 0.1042 | 0 | 0 | 0 |
 | forecast | Exp-2 | 0.1339 | 0 | 0 | 0.1339 | 0 | 0 | 0 |
+| forecast-short | Poisson | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| forecast-short | Exp-1 | 0.1042 | 0 | 0 | 0.1042 | 0 | 0 | 0 |
+| forecast-short | Exp-2 | 0.1339 | 0 | 0 | 0.1339 | 0 | 0 | 0 |
+| forecast-short | Exp-3 | 0.1548 | 0 | 0 | 0.1548 | 0 | 0 | 0 |
+| forecast-short | ExpGrid | 0.02679 | 0.01488 | 0 | 0.0119 | 0 | 0 | 0 |
 | robustness | Exp-1 | 0.1042 | 0 | 0 | 0.1042 | 0 | 0 | 0 |
+| robustness | Exp-3 | 0.1641 | 0 | 0 | 0.1628 | 0.001302 | 0 | 0 |
 | figure-burst | Poisson | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | figure-burst | Exp-1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The ExpGrid bound rate in older runs counted zero weights. Updated fits reserve the flag for estimated decay rates and report grid sparsity separately.
 
 KS p-values are nominal after fitting on the same events. The QQ plot and KS statistic show marginal fit. Residual dependence can remain.
 
@@ -130,12 +165,13 @@ A stationary interpretation of n requires n below unity. Nonstationarity, time-o
 ## Figures
 
 - pilot branching [PNG](pilot/20261122T174605255383Z-1ff78776/pilot_branching.png) [SVG](pilot/20261122T174605255383Z-1ff78776/pilot_branching.svg)
-- F2 rescaled qq [PNG](compare/20261122T174632239112Z-2223ce60/F2_rescaled_qq.png) [SVG](compare/20261122T174632239112Z-2223ce60/F2_rescaled_qq.svg)
-- F4 branching by kernel [PNG](compare/20261122T174632239112Z-2223ce60/F4_branching_by_kernel.png) [SVG](compare/20261122T174632239112Z-2223ce60/F4_branching_by_kernel.svg)
-- F7 kernels [PNG](compare/20261122T174632239112Z-2223ce60/F7_kernels.png) [SVG](compare/20261122T174632239112Z-2223ce60/F7_kernels.svg)
+- F2 rescaled qq [PNG](compare/20261215T022441447163Z-dba71b3b/F2_rescaled_qq.png) [SVG](compare/20261215T022441447163Z-dba71b3b/F2_rescaled_qq.svg)
+- F4 branching by kernel [PNG](compare/20261215T022441447163Z-dba71b3b/F4_branching_by_kernel.png) [SVG](compare/20261215T022441447163Z-dba71b3b/F4_branching_by_kernel.svg)
+- F7 kernels [PNG](compare/20261215T022441447163Z-dba71b3b/F7_kernels.png) [SVG](compare/20261215T022441447163Z-dba71b3b/F7_kernels.svg)
 - F3 intraday seasonality [PNG](seasonality/20261122T174717714264Z-dba71b3b/F3_intraday_seasonality.png) [SVG](seasonality/20261122T174717714264Z-dba71b3b/F3_intraday_seasonality.svg)
-- F5a monthly branching [PNG](timeseries/20261122T174632239000Z-b414f8e7/F5a_monthly_branching.png) [SVG](timeseries/20261122T174632239000Z-b414f8e7/F5a_monthly_branching.svg)
+- F5a monthly branching [PNG](timeseries/20261215T023244314257Z-9b3963b3/F5a_monthly_branching.png) [SVG](timeseries/20261215T023244314257Z-9b3963b3/F5a_monthly_branching.svg)
 - F5b shocks [PNG](shocks/20261122T174632238456Z-a14f102a/F5b_shocks.png) [SVG](shocks/20261122T174632238456Z-a14f102a/F5b_shocks.svg)
 - F6 forecast [PNG](forecast/20261122T175001978846Z-8194b47d/F6_forecast.png) [SVG](forecast/20261122T175001978846Z-8194b47d/F6_forecast.svg)
+- short horizon forecast [PNG](forecast-short/20261215T022441447160Z-ede25f93/short_horizon_forecast.png) [SVG](forecast-short/20261215T022441447160Z-ede25f93/short_horizon_forecast.svg)
 - F1 burst [PNG](figure-burst/20261122T175053669427Z-1ff78776/F1_burst.png) [SVG](figure-burst/20261122T175053669427Z-1ff78776/F1_burst.svg)
 - F1 simulated burst [PNG](figure-burst/20261122T175053669427Z-1ff78776/F1_simulated_burst.png) [SVG](figure-burst/20261122T175053669427Z-1ff78776/F1_simulated_burst.svg)

@@ -97,8 +97,9 @@ class Config:
                 shock.half_width_minutes % shock.window_minutes):
             raise ValueError("invalid shock quantile, spacing, or event-window lengths")
         forecast = self.forecast
-        if forecast.horizon_seconds != 60 or forecast.ewma_halflife_minutes <= 0 or forecast.dm_lag < 0:
-            raise ValueError("forecast uses a 60-second horizon, positive half-life and nonnegative HAC lag")
+        if (forecast.horizon_seconds < 1 or (self.window_minutes * 60) % forecast.horizon_seconds
+                or forecast.ewma_halflife_minutes <= 0 or forecast.dm_lag < 0):
+            raise ValueError("forecast horizon must divide the fit block and have a positive half-life and nonnegative HAC lag")
         if not 1 <= self.dates.timeseries.day_of_month <= 31:
             raise ValueError("day_of_month must be in [1, 31]")
         date.fromisoformat(str(self.dates.pilot))

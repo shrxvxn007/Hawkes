@@ -38,3 +38,35 @@ def test_realized_variance_handles_repeated_midnight_trades():
     assert len(variance) == 1440
     assert variance[0] == pytest.approx(np.log(101 / 100)**2 + np.log(103 / 101)**2)
     assert variance[1] == 0.0
+
+
+@pytest.mark.parametrize("horizon", [1, 3, 5, 60])
+def test_walk_forward_uses_only_previous_bins_and_fit(horizon):
+    from datetime import date
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from hawkesbtc.config import Config
+    from hawkesbtc.data import DayEvents
+    from hawkesbtc.experiments import _count_predictions, _timestamp
+
+    day = date(2024, 3, 6)
+    # One previous-bin event, an event exactly at origin, two target events.
+    times = np.array([1800 - horizon / 2, 1800, 1800 + horizon / 2, 1800 + horizon,
+                      1800 + horizon + 0.1])
+    days = {day: DayEvents(day, times, 0.0, len(times), 1000)}
+    fit = pd.DataFrame({"mu": [2., 2.], "alpha": [(), (0.5,)], "beta": [(), (1.,)]},
+                       index=["Poisson", "Exp-1"])
+    other_fit = fit.assign(mu=200.)
+    training = {_timestamp(day): fit, _timestamp(day, 1800): other_fit}
+    result, _, baselines = _count_predictions(SimpleNamespace(config=Config()), [day], days,
+                                             training, list(fit.index), horizon)
+    first = result.iloc[0]
+    assert first.origin == _timestamp(day, 1800)
+    assert first.training_window == _timestamp(day)
+    assert first.actual == 2
+    assert first[baselines[0]] == 2
+    assert first.Poisson == 2 * horizon
+    assert first["Exp-1"] == pytest.approx(
+        expected_count(2., [0.5], [1.], [1 + np.exp(-horizon / 2)], horizon))

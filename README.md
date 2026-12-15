@@ -6,11 +6,9 @@ Binance aggTrades aggregate fills at a price. Several price levels can correspon
 
 ## Published results
 
-The [results summary](results/summary.md) links to the figures, fit diagnostics and forecast scores for the completed runs. The main comparison uses Binance spot BTCUSDT from 4–10 March 2024. The monthly workflow was verified on one March 2024 sample day.
+The [short-horizon follow-up](docs/hawkes-follow-up.md) covers the forecast comparison, timestamp sensitivity and monthly sample. ExpGrid reduced one-second count RMSE by 12.3% versus persistence and 0.7% versus the five-bin EWMA. The five-bin EWMA led at two through five seconds. In the original one-minute test, persistence had the lowest RMSE across 10,050 matched forecasts.
 
-On 10,050 matched one-minute forecasts, the previous-minute count had the lowest RMSE (507 events per minute). Exp-2 and Exp-1 Hawkes had RMSEs of 736 and 760, respectively.
-
-The repository includes the completed run outputs. The reproduction commands below fetch and cache the input archives locally.
+The [results summary](results/summary.md) indexes the experiment runs, figures and diagnostics. The repository includes the completed run outputs. The reproduction commands below fetch and cache the input archives locally.
 
 ## Reproduce
 
@@ -34,10 +32,15 @@ Read the pilot verdict before running the remaining commands. Data loads are che
 | `python -m hawkesbtc timeseries` | F5a monthly sample and per-day activity |
 | `python -m hawkesbtc shocks` | F5b price-shock study. Optional UTC events go in `configs/events.yaml` |
 | `python -m hawkesbtc forecast` | F6 count forecasts. Add `--realized-variance` for the secondary test |
-| `python -m hawkesbtc robustness` | Sensitivity to ties, seeds, window length, history and side |
+| `python -m hawkesbtc forecast-short` | 1–5 second walk-forward forecasts, with daily scores and a matched convergence check |
+| `python -m hawkesbtc robustness` | Sensitivity to ties, seeds, window length, history and side. Includes Exp-3 decay times and component masses across tie rules and jitter seeds |
 | `python -m hawkesbtc report` | `results/summary.md` with the latest completed runs and links |
 
 Use `--config` or `--set key=value` after a command. Examples include `compare --set n_jobs=4`, `download --set market=futures_um`, and `timeseries --set dates.timeseries.start=2024-03 --set dates.timeseries.end=2024-03`. Each completed run stores its config, package versions, fit flags and runtime. Plots are available as 300 dpi PNG and SVG. Fit rows with flags remain in the descriptive summaries.
+
+`forecast-short` fits Poisson, Exp-1/2/3 and ExpGrid once per half-hour training block. It uses non-overlapping bins at each horizon and compares forecasts on the same valid origins within that horizon. Persistence uses the last completed bin. The two EWMAs use a five-minute and a five-bin half-life at default settings. The single-horizon command also accepts `--set forecast.horizon_seconds=5`. The realised-variance option uses the original minute horizon.
+
+`at_bound` flags estimated decay rates near their optimiser bounds. ExpGrid fixes its decay rates and records near-zero weights and branching mass at each grid endpoint as separate diagnostics.
 
 ## Measured performance
 

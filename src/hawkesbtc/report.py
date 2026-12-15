@@ -8,7 +8,7 @@ import pandas as pd
 from .experiments import FLAGS, latest_run
 
 EXPERIMENTS = ("pilot", "compare", "seasonality", "timeseries", "shocks",
-               "forecast", "robustness", "figure-burst")
+               "forecast", "forecast-short", "robustness", "figure-burst")
 
 
 def _format(value):
@@ -64,6 +64,11 @@ def generate(results_root):
             summary = pd.read_parquet(path / "model_comparison.parquet")
             lines.extend([_table(summary[["model", "n_median", "n_q25", "n_q75", "delta_aic_median",
                                           "delta_bic_median", "best_bic_fraction", "ks_pass_fraction"]]), ""])
+            if "grid_zero_weights" in fits:
+                grid = fits[fits.model == "ExpGrid"]
+                lines.extend([f"The median ExpGrid fit used {len(grid.beta.iloc[0]) - grid.grid_zero_weights.median():g} "
+                              "active grid weights. We report the fixed-decay grid endpoint mass "
+                              "separately from fitted decay boundary flags.", ""])
         elif name == "seasonality":
             paired = pd.read_parquet(path / "paired_branching.parquet")
             summary = paired.groupby("model")[["constant", "seasonal", "seasonal_minus_constant"]].median()
@@ -77,6 +82,9 @@ def generate(results_root):
                               median_of_daily_medians="median")), ""])
             if first == last:
                 lines.extend(["This run covers one month and cannot establish a time trend.", ""])
+            if metadata.get("missing_months"):
+                lines.extend(["Months without a sampled archive in this run were " +
+                              ", ".join(metadata["missing_months"]) + ".", ""])
         elif name == "shocks":
             events = pd.read_parquet(path / "events.parquet")
             lines.extend([f"The event study includes {len(events):,} eligible events.", ""])
@@ -104,9 +112,25 @@ def generate(results_root):
                     change = abs(row.rmse / ewma - 1) if ewma > 0 else np.nan
                     detail = f" ({change:.1%} difference)" if np.isfinite(change) else ""
                     lines.extend([f"{row.model} had {relation} test RMSE relative to EWMA{detail}.", ""])
+        elif name == "forecast-short":
+            scores = pd.read_parquet(path / "metrics.parquet")
+            winners = (scores.dropna(subset=["rmse"]).sort_values("rmse", kind="stable")
+                       .drop_duplicates("horizon_seconds").sort_values("horizon_seconds"))
+            links = [f"[All models and metrics]({relative}/metrics.csv)",
+                     f"[Convergence subset]({relative}/metrics_converged.csv)"]
+            if (path / "metrics_by_day.csv").is_file():
+                links.append(f"[Daily scores]({relative}/metrics_by_day.csv)")
+            lines.extend([_table(winners[["horizon_seconds", "model", "observations", "rmse",
+                                           "relative_rmse"]]), "", " · ".join(links), ""])
         elif name == "robustness":
             summary = pd.read_parquet(path / "robustness.parquet")
             lines.extend([_table(summary), ""])
+            components = path / "exp3_component_summary.parquet"
+            if components.is_file():
+                rows = pd.read_parquet(components).query("component == 1 and setting == 'tie_mode'")
+                lines.extend(["### Fastest Exp-3 component", "",
+                              _table(rows[["value", "sample", "windows", "decay_ms_median",
+                                           "mass_median"]]), ""])
         for figure in sorted(path.glob("*.png")):
             stem = figure.stem.replace("_", " ")
             svg = figure.with_suffix(".svg")
@@ -116,6 +140,8 @@ def generate(results_root):
         lines.extend(["## Pending runs", "", ", ".join(missing) + ".", ""])
     if flags:
         lines.extend(["## Fit diagnostics", "", _table(pd.DataFrame(flags)), "",
+                      "The ExpGrid bound rate in older runs counted zero weights. Updated fits "
+                      "reserve the flag for estimated decay rates and report grid sparsity separately.", "",
                       "KS p-values are nominal after fitting on the same events. The QQ plot "
                       "and KS statistic show marginal fit. Residual dependence can remain.", "",
                       "A stationary interpretation of n requires n below unity. Nonstationarity, "

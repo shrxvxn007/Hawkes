@@ -27,6 +27,10 @@ def test_grid_recovers_branching_ratio():
     times = ogata_exp(1, [0.6 * beta], [beta], 16000, 45)
     fit = fit_expgrid(times, 16000)
     assert abs(fit.n - 0.6) < 0.05
+    assert fit.grid_zero_weights == sum(weight <= 1e-8 for weight in fit.alpha)
+    assert fit.grid_zero_weights > 0
+    assert not fit.at_bound
+    assert fit.grid_slow_edge_mass == pytest.approx(fit.alpha[-1] / fit.beta[-1])
 
 
 def test_window_rejects_slow_grid():
